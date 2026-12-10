@@ -1,0 +1,5 @@
+---
+deployment:
+  tasks:
+    - export DEPLOYPATH=/home/naservic/hooshyar_bot/
+    - /bin/cp -R * $DEPLOYPATH
