@@ -7,34 +7,53 @@ app = Flask(__name__)
 TOKEN = os.environ.get("RUBIKA_BOT_TOKEN")
 bot = Bot(TOKEN)
 
+
 @bot.on_command("start")
 async def start_handler(bot, event):
-    welcome_text = "👋 سلام! من هوش‌یار هستم؛ دستیار هوشمند گروه و کانال تو.\n\n🎁 ۳ روز اول کاملاً رایگانه! برای شروع من رو به گروهت اضافه کن."
+    welcome_text = (
+        "👋 سلام! من هوش‌یار هستم؛ دستیار هوشمند گروه و کانال تو.\n\n"
+        "🤖 می‌تونم گروهت رو مدیریت کنم، نظرسنجی بسازم و مثل یک عضو باهوش توی چت پاسخ بدم.\n\n"
+        "🎁 ۳ روز اول کاملاً رایگانه! برای شروع من رو به گروه یا کانالت اضافه کن."
+    )
     await event.reply(welcome_text)
 
-@app.route(f"/webhook/{TOKEN}", methods=["POST"])
+
+@app.route("/webhook", methods=["POST", "GET"])
 def webhook():
+    if request.method == "GET":
+        return "ok", 200
     try:
-        update = request.get_json(force=True)
-        bot.process_update(update)
-        return jsonify({"status": "ok"}), 200
+        update = request.get_json(force=True, silent=True) or {}
+        if update:
+            bot.process_update(update)
     except Exception as e:
-        return jsonify({"status": "error"}), 500
+        print(f"Error processing update: {e}")
+    return jsonify({"status": "ok"}), 200
+
 
 @app.route("/", methods=["GET"])
 def index():
     return "Hooshyar Bot is Running! 🤖", 200
 
+
 @app.route("/set-webhook", methods=["GET"])
 def set_webhook():
-    try:
-        WEBHOOK_URL = f"https://naservicebot.pb3.ir/hooshyar_bot/webhook/{TOKEN}"
-        url = f"https://botapi.rubika.ir/v3/{TOKEN}/updateBotEndpoints"
-        payload = {"url": WEBHOOK_URL, "type": "ReceiveUpdate"}
-        response = requests.post(url, json=payload)
-        return f"Natije: {response.text}", 200
-    except Exception as e:
-        return f"Error: {str(e)}", 500
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8080)
+    candidates = [
+        "https://example.com/webhook",
+        "https://naservicebot.pb3.ir/hooshyar_bot/webhook",
+        "https://naservicebot.pb3.ir/",
+        "https://naservicebot.pb3.ir/hooshyar/webhook",
+    ]
+    api = f"https://botapi.rubika.ir/v3/{TOKEN}/updateBotEndpoints"
+    out = ["VERSION 2"]
+    for u in candidates:
+        try:
+            r = requests.post(
+                api,
+                json={"url": u, "type": "ReceiveUpdate"},
+                timeout=20,
+            )
+            out.append(f"{u} -> {r.text}")
+        except Exception as e:
+            out.append(f"{u} -> ERROR {e}")
+    return "<br>".join(out), 200
