@@ -15,19 +15,17 @@ from maxrubika import Bot
 app = Flask(__name__)
 
 # ==========================================
-# ⚙️ تنظیمات اصلی
+# ⚙️ تنظیمات اصلی (اصلاح شده)
 # ==========================================
 TOKEN = os.environ.get("RUBIKA_BOT_TOKEN")
-KEY = os.environ.get("WEBHOOK_KEY", "")
+KEY = os.environ.get("WEBHOOK_KEY", "mysecretkey123") # اگر کلید ندارید، این را بگذارید
 AI_KEY = os.environ.get("AI_KEY", "") 
 AI_MODEL = os.environ.get("AI_MODEL", "gpt-6.2-sol")
 
-BASE_URL = "https://naservicebot.pb3.ir/hooshyar"
+# آدرس دقیق هاست شما (با _bot)
+BASE_URL = "https://naservicebot.pb3.ir/hooshyar_bot"
 WEBHOOK_URL = f"{BASE_URL}/webhook"
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.db")
-
-AI_PER_CHAT_HOUR = 20
-AI_GLOBAL_DAY = 500
 
 bot = Bot(TOKEN)
 
@@ -59,7 +57,7 @@ def ai_allowed(chat_id):
         if len(_rl) > 5000: _rl.clear()
         day = [t for t in _rl.get("__global__", []) if now - t < 86400]
         hour = [t for t in _rl.get(cid, []) if now - t < 3600]
-        ok = len(day) < AI_GLOBAL_DAY and len(hour) < AI_PER_CHAT_HOUR
+        ok = len(day) < 500 and len(hour) < 20
         if ok:
             day.append(now)
             hour.append(now)
@@ -86,42 +84,47 @@ def get_reply_user_id(event):
     return None
 
 # ==========================================
-# 🗄️ دیتابیس (اضافه شدن تنظیمات موضوع و ارسال خودکار)
+# 🗄️ دیتابیس
 # ==========================================
 def db():
     conn = sqlite3.connect(DB_PATH)
-    # ساخت جدول با فیلدهای جدید
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS settings("
-        "chat_id TEXT PRIMARY KEY, "
-        "antilink INTEGER DEFAULT 0, "
-        "topic TEXT DEFAULT '', "
-        "autopost INTEGER DEFAULT 0, "
-        "last_post_time REAL DEFAULT 0)"
-    )
-    conn.execute("CREATE TABLE IF NOT EXISTS groups_sub(chat_id TEXT PRIMARY KEY, join_date REAL, is_paid INTEGER DEFAULT 0)")
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS warnings("
-        "chat_id TEXT, user_id TEXT, warn_count INTEGER DEFAULT 0, "
-        "PRIMARY KEY (chat_id, user_id))"
-    )
+    try:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS settings("
+            "chat_id TEXT PRIMARY KEY, "
+            "antilink INTEGER DEFAULT 0, "
+            "topic TEXT DEFAULT '', "
+            "autopost INTEGER DEFAULT 0, "
+            "last_post_time REAL DEFAULT 0)"
+        )
+        conn.execute("CREATE TABLE IF NOT EXISTS groups_sub(chat_id TEXT PRIMARY KEY, join_date REAL, is_paid INTEGER DEFAULT 0)")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS warnings("
+            "chat_id TEXT, user_id TEXT, warn_count INTEGER DEFAULT 0, "
+            "PRIMARY KEY (chat_id, user_id))"
+        )
+    except Exception as e:
+        print(f"DB Init Error: {e}")
     return conn
 
 def check_subscription(chat_id):
-    conn = db()
-    row = conn.execute("SELECT join_date, is_paid FROM groups_sub WHERE chat_id=?", (str(chat_id),)).fetchone()
-    if not row:
-        now = time.time()
-        conn.execute("INSERT INTO groups_sub(chat_id, join_date, is_paid) VALUES(?, ?, 0)", (str(chat_id), now))
-        conn.commit()
-        conn.close()
-        return True, "🎁 ۳ روز رایگان شما فعال شد!"
-    else:
-        join_date, is_paid = row
-        conn.close()
-        if is_paid: return True, "💎 اشتراک ویژه فعال است."
-        if time.time() - join_date < 3 * 86400: return True, "🎁 در دوره رایگان هستید."
-        return False, "⚠️ دوره رایگان ۳ روزه به پایان رسیده است."
+    try:
+        conn = db()
+        row = conn.execute("SELECT join_date, is_paid FROM groups_sub WHERE chat_id=?", (str(chat_id),)).fetchone()
+        if not row:
+            now = time.time()
+            conn.execute("INSERT INTO groups_sub(chat_id, join_date, is_paid) VALUES(?, ?, 0)", (str(chat_id), now))
+            conn.commit()
+            conn.close()
+            return True, "🎁 ۳ روز رایگان شما فعال شد!"
+        else:
+            join_date, is_paid = row
+            conn.close()
+            if is_paid: return True, "💎 اشتراک ویژه فعال است."
+            if time.time() - join_date < 3 * 86400: return True, "🎁 در دوره رایگان هستید."
+            return False, "⚠️ دوره رایگان ۳ روزه به پایان رسیده است."
+    except:
+        return True, "⚠️ خطای دیتابیس."
 
 def get_warn_count(chat_id, user_id):
     conn = db()
@@ -242,9 +245,6 @@ async def help_handler(bot, event):
         "/ask سوال ← پاسخ هوشمند"
     )
 
-# ==========================================
-# ⚙️ پنل مدیریت (دکمه‌های شیشه‌ای)
-# ==========================================
 @bot.on_command("settings")
 async def settings_handler(bot, event):
     chat_id, sender = get_chat_id(event), get_sender_id(event)
@@ -253,41 +253,23 @@ async def settings_handler(bot, event):
     
     status = "روشن ✅" if antilink_on(chat_id) else "خاموش ❌"
     
-    inline_keypad = {
+    admin_keypad = {
         "rows": [
-            {"buttons": [{"id": "btn_toggle_link", "type": "Callback", "button_text": f"ضد لینک: {status}", "callback_data": "toggle_antilink"}]},
-            {"buttons": [{"id": "btn_close", "type": "Callback", "button_text": "بستن پنل 🗑", "callback_data": "close_panel"}]}
+            {"buttons": [
+                {"id": "btn_anti_on", "type": "Simple", "button_text": "روشن کردن ضدلینک"},
+                {"id": "btn_anti_off", "type": "Simple", "button_text": "خاموش کردن ضدلینک"}
+            ]},
+            {"buttons": [
+                {"id": "btn_close_settings", "type": "Simple", "button_text": "بستن پنل"}
+            ]}
         ]
     }
-    await bot.send_message(chat_id=chat_id, text="⚙️ **پنل مدیریت هوش‌یار**\nتنظیمات گروه:", chat_keypad=inline_keypad)
-
-@bot.on_callback_query()
-async def callback_handler(bot, event):
-    chat_id, sender = get_chat_id(event), get_sender_id(event)
-    data = getattr(event, "data", "")
     
-    if data == "close_panel":
-        try: await call(bot.delete_message(chat_id, get_msg_id(event)))
-        except: pass
-        return
-
-    if data == "toggle_antilink":
-        if not await is_admin(chat_id, sender):
-            return await event.answer("⛔️ فقط ادمین‌ها می‌توانند تغییر دهند.", show_alert=True)
-        
-        new_state = not antilink_on(chat_id)
-        set_antilink(chat_id, new_state)
-        status = "روشن ✅" if new_state else "خاموش ❌"
-        
-        inline_keypad = {
-            "rows": [
-                {"buttons": [{"id": "btn_toggle_link", "type": "Callback", "button_text": f"ضد لینک: {status}", "callback_data": "toggle_antilink"}]},
-                {"buttons": [{"id": "btn_close", "type": "Callback", "button_text": "بستن پنل 🗑", "callback_data": "close_panel"}]}
-            ]
-        }
-        try: await call(bot.edit_message_text(chat_id=chat_id, message_id=get_msg_id(event), text="⚙️ **پنل مدیریت هوش‌یار**\nتنظیمات گروه:", chat_keypad=inline_keypad))
-        except: pass
-        await event.answer(f"ضد لینک {status} شد.")
+    await bot.send_message(
+        chat_id=chat_id, 
+        text=f"⚙️ **پنل مدیریت هوش‌یار**\n\nوضعیت ضدلینک: {status}\nاز دکمه‌های زیر برای تنظیمات استفاده کنید:", 
+        chat_keypad=admin_keypad
+    )
 
 # ==========================================
 # 🚨 سیستم اخطار
@@ -381,16 +363,15 @@ async def autopost_handler(bot, event):
     )
     conn.commit()
     conn.close()
-    await event.reply("✅ ارسال خودکار روشن شد. (هر ۱۲ ساعت یک پست مرتبط ارسال می‌شود)" if on else "❌ ارسال خودکار خاموش شد.")
+    await event.reply("✅ ارسال خودکار روشن شد. (هر ۱۲ ساعت یک پست ارسال می‌شود)" if on else "❌ ارسال خودکار خاموش شد.")
 
 # ==========================================
-# 🧠 موتور ارسال خودکار (در پس‌زمینه اجرا می‌شود)
+# 🧠 موتور ارسال خودکار
 # ==========================================
 def autopost_worker():
     while True:
         try:
             conn = db()
-            # گروه‌هایی که ارسال خودکار دارند و از آخرین پستشان بیش از ۱۲ ساعت گذشته
             now = time.time()
             rows = conn.execute("SELECT chat_id, topic FROM settings WHERE autopost=1 AND (last_post_time=0 OR last_post_time < ?)", (now - 43200,)).fetchall()
             conn.close()
@@ -402,27 +383,22 @@ def autopost_worker():
                     
                     if post_text and "پاسخی دریافت نشد" not in post_text:
                         try:
-                            # ارسال به گروه
                             asyncio.run_coroutine_threadsafe(
                                 bot.send_message(chat_id, post_text), get_loop()
                             ).result(timeout=10)
                             
-                            # آپدیت زمان آخرین پست
                             conn = db()
                             conn.execute("UPDATE settings SET last_post_time=? WHERE chat_id=?", (time.time(), chat_id))
                             conn.commit()
                             conn.close()
                         except Exception as e:
-                            print(f"Autopost Error for {chat_id}: {e}")
+                            print(f"Autopost Send Error: {e}")
         except Exception as e:
-            print(f"Worker Error: {e}")
+            print(f"Worker Loop Error: {e}")
         
-        # هر ۱ ساعت یک بار چک می‌کند که آیا ۱۲ ساعت گذشته یا نه
         time.sleep(3600)
 
-# شروع ترد پس‌زمینه هنگام بالا آمدن برنامه
 threading.Thread(target=autopost_worker, daemon=True).start()
-
 
 # ==========================================
 # 🛡️ مدیریت پایه (بن و ضدلینک)
@@ -481,6 +457,17 @@ async def message_handler(bot, event):
     elif text == "🤖 هوش مصنوعی": return await event.reply("سوال خود را بنویسید تا با هوش مصنوعی پاسخ دهم:")
     elif text == "💎 خرید اشتراک": return await event.reply("به زودی لینک درگاه پرداخت اینجا قرار می‌گیرد.")
 
+    elif text == "روشن کردن ضدلینک":
+        if not await is_admin(chat_id, sender): return await event.reply("⛔️ فقط ادمین‌ها.")
+        set_antilink(chat_id, True)
+        return await event.reply("✅ ضدلینک روشن شد.")
+    elif text == "خاموش کردن ضدلینک":
+        if not await is_admin(chat_id, sender): return await event.reply("⛔️ فقط ادمین‌ها.")
+        set_antilink(chat_id, False)
+        return await event.reply("❌ ضدلینک خاموش شد.")
+    elif text == "بستن پنل":
+        return await event.reply("پنل مدیریت بسته شد. برای باز شدن دوباره دستور /settings را بزنید.")
+
     if is_group(chat_id) and antilink_on(chat_id) and LINK_RE.search(text):
         if not await is_admin(chat_id, sender):
             try: await call(bot.delete_message(chat_id, get_msg_id(event)))
@@ -500,7 +487,7 @@ async def message_handler(bot, event):
             await ai_reply(event, chat_id, text)
 
 # ==========================================
-# 🌐 وب‌سرور
+# 🌐 وب‌سرور (بخش حیاتی برای زنده نگه داشتن ربات)
 # ==========================================
 @app.route("/webhook", methods=["POST", "GET"])
 def webhook():
