@@ -23,7 +23,7 @@ AI_KEY = os.environ.get("AI_KEY", "")
 AI_MODEL = os.environ.get("AI_MODEL", "gpt-6.2-sol")
 
 # آدرس دقیق هاست شما (با _bot)
-BASE_URL = "https://naservicebot.pb3.ir/hooshyar_bot"
+BASE_URL = "https://hooshyar-bot.subatlas.site"
 WEBHOOK_URL = f"{BASE_URL}/webhook"
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.db")
 
@@ -450,12 +450,13 @@ async def ask_handler(bot, event):
 @bot.on_message()
 async def message_handler(bot, event):
     text = get_text(event)
+    print("MSG:", repr(text).encode("ascii", "backslashreplace").decode(), flush=True)
     if not text or text.startswith("/"): return
     chat_id, sender = get_chat_id(event), get_sender_id(event)
 
-    if text == "📚 راهنما": return await help_handler(bot, event)
-    elif text == "🤖 هوش مصنوعی": return await event.reply("سوال خود را بنویسید تا با هوش مصنوعی پاسخ دهم:")
-    elif text == "💎 خرید اشتراک": return await event.reply("به زودی لینک درگاه پرداخت اینجا قرار می‌گیرد.")
+    if "راهنما" in text and len(text) < 20: return await help_handler(bot, event)
+    elif "هوش مصنوعی" in text and len(text) < 20: return await event.reply("سوال خود را بنویسید تا با هوش مصنوعی پاسخ دهم:")
+    elif "خرید اشتراک" in text and len(text) < 20: return await event.reply("به زودی لینک درگاه پرداخت اینجا قرار می‌گیرد.")
 
     elif text == "روشن کردن ضدلینک":
         if not await is_admin(chat_id, sender): return await event.reply("⛔️ فقط ادمین‌ها.")
@@ -492,18 +493,23 @@ async def message_handler(bot, event):
 @app.route("/webhook", methods=["POST", "GET"])
 def webhook():
     if request.method == "GET": return "ok", 200
+    t0 = time.time()
+    print("WEBHOOK HIT", flush=True)
     try:
         data = request.get_json(force=True, silent=True) or {}
+        print("KEYS", list(data.keys()), flush=True)
         event = None
         if "inline_message" in data:
             raw = data["inline_message"]; raw["type"] = "InlineMessage"
             event = bot._parse_raw_update(raw)
         elif "update" in data:
             event = bot._parse_raw_update(data["update"])
+        print("EVENT", type(event).__name__, flush=True)
         if event is not None:
             fut = asyncio.run_coroutine_threadsafe(bot._safe_feed(event), get_loop())
             fut.result(timeout=40)
     except Exception: traceback.print_exc()
+    print(f"WEBHOOK DONE {time.time()-t0:.1f}s", flush=True)
     return jsonify({"status": "ok"}), 200
 
 @app.route("/", methods=["GET"])
